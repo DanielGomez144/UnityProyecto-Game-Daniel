@@ -11,13 +11,16 @@ public class AssassinationController : MonoBehaviour
     public AudioSource audioSource;
     public AudioClip killSound;
 
+    [Header("Animación (opcional)")]
+    public HandKnifeView handView;
+
     GuardAI target;
     GUIStyle promptStyle;
 
     void Update()
     {
         target = FindTarget();
-        if (target != null && Input.GetKeyDown(key))
+        if (target != null && (Input.GetKeyDown(key) || Input.GetMouseButtonDown(0)))
             Kill(target);
     }
 
@@ -55,6 +58,9 @@ public class AssassinationController : MonoBehaviour
             transform.rotation = Quaternion.LookRotation(look);
 
         guard.Disable();
+
+        if (handView != null)
+            handView.PlayAttack();
 
         if (audioSource != null && killSound != null)
             audioSource.PlayOneShot(killSound);

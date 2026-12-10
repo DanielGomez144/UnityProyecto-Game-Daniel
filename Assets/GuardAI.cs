@@ -33,10 +33,15 @@ public class GuardAI : MonoBehaviour
     public float chaseSpeed = 5.5f;
     public float loseTime = 4f;              // segundos sin verte para salir de alerta
     public float catchDistance = 1.3f;
-    public bool restartOnCatch = true;
+    public bool restartOnCatch = false;      // déjalo apagado: el GameManager muestra la pantalla de derrota
 
     [Header("Indicador visual (opcional)")]
     public Renderer indicator;
+
+    [Header("Audio (opcional)")]
+    public AudioSource audioSource;     // con Spatial Blend = 1 (3D)
+    public AudioClip suspiciousClip;    // al empezar a sospechar
+    public AudioClip alertClip;         // al detectarte
 
     public State CurrentState { get; private set; } = State.Patrol;
     public float Detection { get; private set; }
@@ -45,7 +50,13 @@ public class GuardAI : MonoBehaviour
     [Header("Al ser eliminado")]
     public float fallYOffset = -0.5f;   // -0.5 para la cápsula de Unity (pivote al centro); 0 si tu modelo tiene el pivote en los pies
 
+    [Header("Modelo animado (opcional)")]
+    public Animator animator;           // si queda vacío, busca uno en los hijos
+    const string SpeedParam = "Speed";  // parámetro Float del Animator Controller
+    const string DieParam = "Die";      // parámetro Trigger del Animator Controller
+
     public static readonly List<GuardAI> All = new List<GuardAI>();
+    public static System.Action PlayerCaught;   // lo escucha el GameManager
 
     NavMeshAgent agent;
     PlayerController playerCtrl;
@@ -60,6 +71,7 @@ public class GuardAI : MonoBehaviour
     void Awake()
     {
         agent = GetComponent<NavMeshAgent>();
+        if (animator == null) animator = GetComponentInChildren<Animator>();
         if (player == null)
         {
             GameObject p = GameObject.FindGameObjectWithTag("Player");
@@ -78,8 +90,16 @@ public class GuardAI : MonoBehaviour
         UpdateIndicator();
     }
 
+    void UpdateAnimator()
+    {
+        if (animator == null || !agent.enabled) return;
+        animator.SetFloat(SpeedParam, agent.velocity.magnitude, 0.1f, Time.deltaTime);
+    }
+
     void Update()
     {
+        UpdateAnimator();
+
         if (CurrentState == State.Disabled || player == null || caught) return;
 
         float dist = Vector3.Distance(transform.position, player.position);
@@ -198,6 +218,16 @@ public class GuardAI : MonoBehaviour
         investigateTimer = 0f;
         UpdateIndicator();
         OnStateChanged?.Invoke(newState);
+        PlaySting(newState);
+    }
+
+    void PlaySting(State s)
+    {
+        if (audioSource == null) return;
+        AudioClip clip = null;
+        if (s == State.Suspicious) clip = suspiciousClip;
+        else if (s == State.Alert) clip = alertClip;
+        if (clip != null) audioSource.PlayOneShot(clip);
     }
 
     // ---------- Visión ----------
@@ -240,9 +270,19 @@ public class GuardAI : MonoBehaviour
         agent.enabled = false;
         SetState(State.Disabled);
 
-        // Caída simple: se acuesta en el suelo (luego se puede reemplazar por una animación)
-        transform.rotation = Quaternion.Euler(90f, transform.eulerAngles.y, 0f);
-        transform.position += Vector3.up * fallYOffset;
+        // El cuerpo no debe bloquear la visión de otros guardias ni la cámara
+        foreach (Collider c in GetComponents<Collider>()) c.enabled = false;
+
+        if (animator != null)
+        {
+            animator.SetTrigger(DieParam);   // animación de muerte
+        }
+        else
+        {
+            // Sin modelo animado: la cápsula se acuesta en el suelo
+            transform.rotation = Quaternion.Euler(90f, transform.eulerAngles.y, 0f);
+            transform.position += Vector3.up * fallYOffset;
+        }
     }
 
     // ---------- Utilidades ----------
@@ -252,6 +292,7 @@ public class GuardAI : MonoBehaviour
         caught = true;
         agent.isStopped = true;
         Debug.Log("¡Te atraparon!");
+        PlayerCaught?.Invoke();
         if (restartOnCatch) Invoke(nameof(RestartScene), 1.5f);
     }
 
